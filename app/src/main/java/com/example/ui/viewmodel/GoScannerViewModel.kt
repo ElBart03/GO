@@ -22,6 +22,7 @@ import com.example.util.ExcelParser
 import com.example.util.FeedbackSound
 import com.example.util.OcrHelper
 import com.example.util.SoundAndBackupHelper
+import com.example.util.ThemePreferences
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -65,7 +66,8 @@ data class MainDashboardState(
 
 class GoScannerViewModel(
     private val repository: GoScannerRepository,
-    val currentUserId: String
+    val currentUserId: String,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(currentLocalIso())
@@ -128,9 +130,12 @@ class GoScannerViewModel(
     val dashboardState: StateFlow<UiState<MainDashboardState>> = combine(
         baseDataFlow,
         _selectedDate,
-        _notchDismissed
-    ) { quintet, selDate, notchDismissed ->
-        val (routes, settings, pastWeeks, sundayArchive, excelPair) = quintet
+        _notchDismissed,
+        ThemePreferences.isDarkMode
+    ) { quintet, selDate, notchDismissed, localDarkMode ->
+        val (routes, rawSettings, pastWeeks, sundayArchive, excelPair) = quintet
+        appContext?.let { ThemePreferences.syncFromRemoteIfUnset(it, rawSettings.darkMode) }
+        val settings = rawSettings.copy(darkMode = localDarkMode)
         val (excelRows, excelChunkIds) = excelPair
         val grouped = routes.groupBy { it.fecha }
         val currentDayList = grouped[selDate].orEmpty()
@@ -384,8 +389,9 @@ class GoScannerViewModel(
     fun parseManualText(context: Context, input: String): Boolean {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return false
+        val cleanedInput = trimmed.replace(Regex("""(?i)w[o0]?f?p[-\s]*\d{1,3}"""), " ")
         val regex = Regex("""\d+[cC]?""")
-        val candidates = regex.findAll(trimmed).map { match ->
+        val candidates = regex.findAll(cleanedInput).map { match ->
             val raw = match.value
             val isCaso = raw.endsWith("c", ignoreCase = true)
             val cleanCode = if (isCaso) raw.dropLast(1) else raw
@@ -644,9 +650,12 @@ class GoScannerViewModel(
     }
 
     fun toggleDarkMode(context: Context, currentDark: Boolean) {
+        val newDark = !ThemePreferences.isDarkMode.value
+        ThemePreferences.setDarkMode(context, newDark)
+        SoundAndBackupHelper.playFeedback(context, FeedbackSound.CLICK)
+        showToast(if (newDark) "Modo oscuro activado" else "Modo claro activado")
         viewModelScope.launch {
-            repository.saveSettings(darkMode = !currentDark)
-            SoundAndBackupHelper.playFeedback(context, FeedbackSound.CLICK)
+            repository.saveSettings(darkMode = newDark)
         }
     }
 
