@@ -108,6 +108,7 @@ object SoundAndBackupHelper {
         val keys = root.keys()
         while (keys.hasNext()) {
             val fecha = keys.next()
+            if (!Regex("""\d{4}-\d{2}-\d{2}""").matches(fecha)) continue
             val arr = root.optJSONArray(fecha) ?: continue
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
