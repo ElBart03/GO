@@ -353,8 +353,13 @@ class GoScannerRepository(
             val uid = requireUserId()
             val docRef = userDoc(uid).collection("settings").document("preferences")
             docPath = docRef.path
-            val snapshot = docRef.get().await()
-            if (!snapshot.exists()) {
+            val cachedSnap = runCatching { docRef.get(com.google.firebase.firestore.Source.CACHE).await() }.getOrNull()
+            val exists = if (cachedSnap != null && cachedSnap.exists()) {
+                true
+            } else {
+                docRef.get().await().exists()
+            }
+            if (!exists) {
                 val payload = mapOf<String, Any?>(
                     "userId" to uid,
                     "precioPorPedido" to (precioPorPedido ?: 5.0).coerceIn(0.0, 10000.0),
