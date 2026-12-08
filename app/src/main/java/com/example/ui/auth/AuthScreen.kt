@@ -262,7 +262,7 @@ fun AuthScreen(
                 }
 
                 Text(
-                    text = "v8.2 Plus • Control de Rutas y Auditoría",
+                    text = "v8.3 Plus • Control de Rutas y Auditoría",
                     style = MaterialTheme.typography.bodyMedium,
                     color = goColors.textSec,
                     textAlign = TextAlign.Center
