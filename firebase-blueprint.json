@@ -1,0 +1,227 @@
+{
+  "entities": {
+    "RouteEntry": {
+      "title": "RouteEntry",
+      "description": "A scanned or manually entered delivery guide record for a specific date.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "fecha": {
+          "type": "string",
+          "description": "Local date in YYYY-MM-DD format."
+        },
+        "numero": {
+          "type": "string",
+          "description": "Delivery guide or case code."
+        },
+        "tipo": {
+          "type": "string",
+          "enum": ["PEDIDO", "CASO"],
+          "description": "Entry classification."
+        },
+        "repetido": {
+          "type": "boolean",
+          "description": "Whether this entry was flagged as a duplicate."
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "Whether this entry was entered manually instead of scanned."
+        },
+        "precioEspecial": {
+          "type": "number",
+          "description": "Optional custom unit price in PEN."
+        },
+        "nota": {
+          "type": "string",
+          "description": "Optional per-item note or observation."
+        },
+        "notaMasiva": {
+          "type": "string",
+          "description": "Optional mass tag applied to all entries of the day."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "fecha", "numero", "tipo", "repetido", "manual", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User pricing, weekly goal, district suffix, theme, and last-week notch preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "precioPorPedido": {
+          "type": "number",
+          "description": "Base price per order in PEN."
+        },
+        "metaSemanal": {
+          "type": "number",
+          "description": "Weekly earnings goal in PEN."
+        },
+        "sufijoDistrito": {
+          "type": "string",
+          "description": "District suffix appended when copying manual codes."
+        },
+        "darkMode": {
+          "type": "boolean",
+          "description": "Whether dark mode is enabled."
+        },
+        "lastWeekTotal": {
+          "type": "number",
+          "description": "Total earned in the most recently closed week."
+        },
+        "lastWeekClosedAt": {
+          "type": "integer",
+          "description": "Epoch millis when the previous week was closed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "precioPorPedido", "metaSemanal", "sufijoDistrito", "darkMode", "createdAt", "updatedAt"]
+    },
+    "PastWeekSummary": {
+      "title": "PastWeekSummary",
+      "description": "Archived summary of a closed delivery week.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "closedAtIso": {
+          "type": "string",
+          "description": "ISO timestamp string when the week was closed."
+        },
+        "total": {
+          "type": "number",
+          "description": "Total earnings for the closed week."
+        },
+        "meta": {
+          "type": "number",
+          "description": "Weekly target at closure."
+        },
+        "count": {
+          "type": "integer",
+          "description": "Valid non-duplicate item count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "closedAtIso", "total", "meta", "count", "createdAt"]
+    },
+    "SundayArchiveItem": {
+      "title": "SundayArchiveItem",
+      "description": "Sunday item retained for 48 hours to prevent Monday duplicate scans.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "codigo": {
+          "type": "string",
+          "description": "Delivery guide or case code."
+        },
+        "tipo": {
+          "type": "string",
+          "enum": ["PEDIDO", "CASO"],
+          "description": "Entry classification."
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "Whether the original item was entered manually."
+        },
+        "expiresAtMillis": {
+          "type": "integer",
+          "description": "Epoch millis after which the archive item expires."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "codigo", "tipo", "manual", "expiresAtMillis", "createdAt"]
+    },
+    "ExcelChunk": {
+      "title": "ExcelChunk",
+      "description": "Bounded chunk of parsed Excel payroll rows for audit comparison.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "sheetId": {
+          "type": "string",
+          "description": "Logical Excel import identifier."
+        },
+        "sheetName": {
+          "type": "string",
+          "description": "Original Excel file name."
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based chunk sequence index."
+        },
+        "rows": {
+          "type": "string",
+          "description": "Bounded list (max 250) of parsed row maps."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "sheetId", "sheetName", "chunkIndex", "rows", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/routes/{routeId}": {
+      "schema": { "$ref": "#/entities/RouteEntry" },
+      "description": "User-scoped delivery guide and case entries."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User-scoped pricing, goal, suffix, and theme settings."
+    },
+    "/users/{userId}/pastWeeks/{weekId}": {
+      "schema": { "$ref": "#/entities/PastWeekSummary" },
+      "description": "User-scoped history of closed weekly totals."
+    },
+    "/users/{userId}/sundayArchive/{archiveId}": {
+      "schema": { "$ref": "#/entities/SundayArchiveItem" },
+      "description": "User-scoped 48-hour Sunday duplicate-prevention archive."
+    },
+    "/users/{userId}/excelChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ExcelChunk" },
+      "description": "User-scoped bounded chunks of parsed Excel payroll rows."
+    }
+  }
+}

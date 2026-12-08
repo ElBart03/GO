@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTipo(tipo) {
+      return tipo is string && (tipo == 'PEDIDO' || tipo == 'CASO');
+    }
+
+    function isValidRouteEntry(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.fecha is string && data.fecha.size() == 10 &&
+             data.numero is string && data.numero.size() >= 1 && data.numero.size() <= 32 &&
+             isValidTipo(data.tipo) &&
+             data.repetido is bool &&
+             data.manual is bool &&
+             (!('precioEspecial' in data) || data.precioEspecial == null || (data.precioEspecial is number && data.precioEspecial >= 0 && data.precioEspecial <= 10000)) &&
+             (!('nota' in data) || data.nota == null || (data.nota is string && data.nota.size() <= 500)) &&
+             (!('notaMasiva' in data) || data.notaMasiva == null || (data.notaMasiva is string && data.notaMasiva.size() <= 200)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserSettings(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.precioPorPedido is number && data.precioPorPedido >= 0 && data.precioPorPedido <= 10000 &&
+             data.metaSemanal is number && data.metaSemanal >= 0 && data.metaSemanal <= 1000000 &&
+             data.sufijoDistrito is string && data.sufijoDistrito.size() <= 100 &&
+             data.darkMode is bool &&
+             (!('lastWeekTotal' in data) || data.lastWeekTotal == null || (data.lastWeekTotal is number && data.lastWeekTotal >= 0 && data.lastWeekTotal <= 1000000)) &&
+             (!('lastWeekClosedAt' in data) || data.lastWeekClosedAt == null || (data.lastWeekClosedAt is int && data.lastWeekClosedAt >= 0)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPastWeekSummary(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.closedAtIso is string && data.closedAtIso.size() >= 1 && data.closedAtIso.size() <= 40 &&
+             data.total is number && data.total >= 0 && data.total <= 1000000 &&
+             data.meta is number && data.meta >= 0 && data.meta <= 1000000 &&
+             data.count is int && data.count >= 0 && data.count <= 100000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSundayArchiveItem(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.codigo is string && data.codigo.size() >= 1 && data.codigo.size() <= 32 &&
+             isValidTipo(data.tipo) &&
+             data.manual is bool &&
+             data.expiresAtMillis is int && data.expiresAtMillis > 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidExcelChunk(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.sheetId is string && data.sheetId.size() >= 1 && data.sheetId.size() <= 128 &&
+             data.sheetName is string && data.sheetName.size() >= 1 && data.sheetName.size() <= 200 &&
+             data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 500 &&
+             data.rows is list && data.rows.size() <= 250 && (data.rows.size() == 0 || data.rows[0] is map) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /routes/{routeId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(routeId);
+        allow create: if isOwner(userId) &&
+                         isValidId(routeId) &&
+                         incoming().keys().hasAll(['userId', 'fecha', 'numero', 'tipo', 'repetido', 'manual', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'fecha', 'numero', 'tipo', 'repetido', 'manual', 'precioEspecial', 'nota', 'notaMasiva', 'createdAt', 'updatedAt']) &&
+                         isValidRouteEntry(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(routeId) &&
+                         isValidRouteEntry(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'numero', 'tipo', 'repetido', 'manual', 'precioEspecial', 'nota', 'notaMasiva', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(routeId);
+      }
+
+      match /settings/{settingId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(settingId);
+        allow create: if isOwner(userId) &&
+                         isValidId(settingId) &&
+                         incoming().keys().hasAll(['userId', 'precioPorPedido', 'metaSemanal', 'sufijoDistrito', 'darkMode', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'precioPorPedido', 'metaSemanal', 'sufijoDistrito', 'darkMode', 'lastWeekTotal', 'lastWeekClosedAt', 'createdAt', 'updatedAt']) &&
+                         isValidUserSettings(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(settingId) &&
+                         isValidUserSettings(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['precioPorPedido', 'metaSemanal', 'sufijoDistrito', 'darkMode', 'lastWeekTotal', 'lastWeekClosedAt', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(settingId);
+      }
+
+      match /pastWeeks/{weekId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(weekId);
+        allow create: if isOwner(userId) &&
+                         isValidId(weekId) &&
+                         incoming().keys().hasAll(['userId', 'closedAtIso', 'total', 'meta', 'count', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'closedAtIso', 'total', 'meta', 'count', 'createdAt']) &&
+                         isValidPastWeekSummary(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(weekId);
+      }
+
+      match /sundayArchive/{archiveId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(archiveId);
+        allow create: if isOwner(userId) &&
+                         isValidId(archiveId) &&
+                         incoming().keys().hasAll(['userId', 'codigo', 'tipo', 'manual', 'expiresAtMillis', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'codigo', 'tipo', 'manual', 'expiresAtMillis', 'createdAt']) &&
+                         isValidSundayArchiveItem(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(archiveId);
+      }
+
+      match /excelChunks/{chunkId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(chunkId);
+        allow create: if isOwner(userId) &&
+                         isValidId(chunkId) &&
+                         incoming().keys().hasAll(['userId', 'sheetId', 'sheetName', 'chunkIndex', 'rows', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'sheetId', 'sheetName', 'chunkIndex', 'rows', 'createdAt']) &&
+                         isValidExcelChunk(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(chunkId);
+      }
+    }
+  }
+}
