@@ -1,10 +1,11 @@
 package com.example
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -20,13 +21,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.data.model.UiState
 import com.example.data.repository.GoScannerRepository
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOut
 import com.example.ui.screens.MainScannerScreen
 import com.example.ui.theme.GoScannerTheme
 import com.example.ui.viewmodel.GoScannerViewModel
+import com.example.util.ThemePreferences
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -35,15 +36,34 @@ import com.google.firebase.firestore.FirebaseFirestore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ThemePreferences.init(applicationContext)
         enableEdgeToEdge()
         setContent {
-            AppContent()
+            val darkTheme by ThemePreferences.isDarkMode.collectAsStateWithLifecycle()
+
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    }
+                )
+                onDispose {}
+            }
+
+            AppContent(darkTheme = darkTheme)
         }
     }
 }
 
 @Composable
-fun AppContent() {
+fun AppContent(darkTheme: Boolean) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
@@ -56,7 +76,7 @@ fun AppContent() {
 
     val user = currentUser
     if (user == null) {
-        GoScannerTheme(darkTheme = isSystemInDarkTheme()) {
+        GoScannerTheme(darkTheme = darkTheme) {
             AuthScreen(
                 onAuthSuccess = { currentUser = Firebase.auth.currentUser }
             )
@@ -64,13 +84,19 @@ fun AppContent() {
     } else {
         val uid = user.uid
         key(uid) {
-            AuthenticatedScannerRoot(currentUserId = uid)
+            AuthenticatedScannerRoot(
+                currentUserId = uid,
+                darkTheme = darkTheme
+            )
         }
     }
 }
 
 @Composable
-private fun AuthenticatedScannerRoot(currentUserId: String) {
+private fun AuthenticatedScannerRoot(
+    currentUserId: String,
+    darkTheme: Boolean
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -86,14 +112,12 @@ private fun AuthenticatedScannerRoot(currentUserId: String) {
                 val db = FirebaseFirestore.getInstance(databaseId)
                 GoScannerViewModel(
                     repository = GoScannerRepository(db),
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    appContext = app.applicationContext
                 )
             }
         }
     )
-
-    val uiState by viewModel.dashboardState.collectAsStateWithLifecycle()
-    val darkTheme = (uiState as? UiState.Success)?.data?.settings?.darkMode ?: isSystemInDarkTheme()
 
     GoScannerTheme(darkTheme = darkTheme) {
         MainScannerScreen(
