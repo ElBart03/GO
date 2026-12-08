@@ -170,7 +170,7 @@ fun MainScannerScreen(
     }
 
     val multiPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 15)
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
         if (uris.isNotEmpty()) viewModel.processScannedImages(context, uris)
     }
@@ -183,7 +183,7 @@ fun MainScannerScreen(
     }
 
     val manualGalleryPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
         if (uris.isNotEmpty()) {
             showManualSheet = false
@@ -845,7 +845,7 @@ private fun HomeDashboardScaffold(
                         )
                         Text("📱", fontSize = 18.sp)
                         Text(
-                            text = "v8.2 Plus",
+                            text = "v8.3 Plus",
                             fontSize = 12.sp,
                             color = goColors.textSec,
                             fontWeight = FontWeight.Medium
@@ -940,9 +940,21 @@ private fun HomeDashboardScaffold(
             val avgGood = data.promedioDiario >= data.targetPromedioDiario && data.promedioDiario > 0.0
             val avgBad = data.promedioDiario > 0.0 && data.promedioDiario < data.targetPromedioDiario
             val bannerBrush = when {
-                avgGood -> Brush.linearGradient(listOf(Color(0xFF059669), Color(0xFF10B981)))
-                avgBad -> Brush.linearGradient(listOf(Color(0xFFBE123C), Color(0xFFE11D48)))
-                else -> Brush.linearGradient(listOf(SlatePrimary, CyanAccent))
+                avgGood -> if (goColors.isDark) {
+                    Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF059669)))
+                } else {
+                    Brush.linearGradient(listOf(Color(0xFF059669), Color(0xFF10B981)))
+                }
+                avgBad -> if (goColors.isDark) {
+                    Brush.linearGradient(listOf(Color(0xFF881337), Color(0xFFBE123C)))
+                } else {
+                    Brush.linearGradient(listOf(Color(0xFFBE123C), Color(0xFFE11D48)))
+                }
+                else -> if (goColors.isDark) {
+                    Brush.linearGradient(listOf(Color(0xFF1E293B), CyanAccent))
+                } else {
+                    Brush.linearGradient(listOf(SlatePrimary, CyanAccent))
+                }
             }
 
             Surface(
@@ -1318,7 +1330,7 @@ private fun HomeDashboardScaffold(
             ) {
                 Text(
                     text = "✅ ${toastMessage.orEmpty()}",
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onTertiary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
@@ -1389,7 +1401,7 @@ private fun HomeDashboardScaffold(
 
             // Raised Center Scan FAB
             Surface(
-                color = SlatePrimary,
+                color = if (goColors.isDark) Color(0xFF1E293B) else SlatePrimary,
                 shape = CircleShape,
                 shadowElevation = 10.dp,
                 modifier = Modifier

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -250,12 +252,17 @@ fun HistoryDrawerContent(
                 }
                 OutlinedButton(
                     onClick = onToggleDarkMode,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("theme_toggle_button"),
                     shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, goColors.border),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                 ) {
                     Icon(
                         imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        contentDescription = "Cambiar tema",
+                        contentDescription = if (isDarkMode) "Cambiar a modo claro" else "Cambiar a modo oscuro",
+                        tint = if (isDarkMode) Color(0xFFFBBF24) else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -286,7 +293,7 @@ fun HistoryDrawerContent(
             }
 
             Text(
-                text = "ElBartO v8.2 Plus",
+                text = "ElBartO v8.3 Plus",
                 fontSize = 11.sp,
                 color = goColors.textSec,
                 modifier = Modifier
@@ -470,7 +477,7 @@ fun ManualReviewSheet(
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = goColors.success)
             ) {
-                Text("Importar a la Lista", fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Importar a la Lista", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiary)
             }
         }
     }
@@ -781,7 +788,7 @@ fun BackupAndPastWeeksDialog(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = goColors.success)
                 ) {
-                    Text("💾 Guardar Archivo Backup", fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("💾 Guardar Archivo Backup", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiary)
                 }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
@@ -822,8 +829,11 @@ fun BackupAndPastWeeksDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
+                                        val isoDate = w.closedAtIso.take(10)
+                                        val parts = isoDate.split("-")
+                                        val formattedDate = if (parts.size == 3) "${parts[2]}/${parts[1]}/${parts[0]}" else isoDate
                                         Text(
-                                            text = w.closedAtIso.take(10),
+                                            text = formattedDate,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
                                         )
@@ -1015,7 +1025,7 @@ fun WeekClosureResultDialog(
                         Text(
                             text = if (metGoal) "Continuar e Iniciar Semana" else "Cerrar y Limpiar Semana",
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = if (metGoal) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary
                         )
                     }
                 }

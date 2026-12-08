@@ -233,7 +233,7 @@ fun WeeklySummaryDialog(
                                     icon = Icons.Rounded.TableChart,
                                     label = "Cargar Excel",
                                     containerColor = goColors.success,
-                                    contentColor = Color.White,
+                                    contentColor = MaterialTheme.colorScheme.onTertiary,
                                     onClick = onLoadExcel,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -654,7 +654,7 @@ fun AuditDashboardDialog(
                                     text = if (esPerfecto) "✅ CUADRE PERFECTO: CERRAR SEMANA" else "⚠️ CERRAR SEMANA",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 12.sp,
-                                    color = Color.White,
+                                    color = if (esPerfecto) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onError,
                                     textAlign = TextAlign.Center
                                 )
                             }
