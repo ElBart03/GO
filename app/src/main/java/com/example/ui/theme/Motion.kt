@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 
@@ -43,8 +42,8 @@ fun <T> iosSpring(
 fun Modifier.iosPressScale(
     pressedScale: Float = 0.96f,
     enabled: Boolean = true
-): Modifier = composed {
-    if (!enabled) return@composed this
+): Modifier {
+    if (!enabled) return this
     var isPressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
@@ -55,7 +54,7 @@ fun Modifier.iosPressScale(
         label = "iosPressScale"
     )
 
-    this
+    return this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
