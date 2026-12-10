@@ -25,6 +25,11 @@ data class GoScannerExtendedColors(
     val surfaceSec: Color,
     val border: Color,
     val textSec: Color,
+    val topBarBg: Color,
+    val dockBg: Color,
+    val dockBorder: Color,
+    val cardGradientEnd: Color,
+    val cardSubtleBorder: Color,
     val isDark: Boolean
 )
 
@@ -44,6 +49,11 @@ private val LightExtendedColors = GoScannerExtendedColors(
     surfaceSec = LightSurfaceSec,
     border = LightBorder,
     textSec = LightTextSec,
+    topBarBg = LightTopBarBg,
+    dockBg = LightDockBg,
+    dockBorder = LightDockBorder,
+    cardGradientEnd = LightCardGradientEnd,
+    cardSubtleBorder = LightCardSubtleBorder,
     isDark = false
 )
 
@@ -63,6 +73,11 @@ private val DarkExtendedColors = GoScannerExtendedColors(
     surfaceSec = DarkSurfaceSec,
     border = DarkBorder,
     textSec = DarkTextSec,
+    topBarBg = DarkTopBarBg,
+    dockBg = DarkDockBg,
+    dockBorder = DarkDockBorder,
+    cardGradientEnd = DarkCardGradientEnd,
+    cardSubtleBorder = DarkCardSubtleBorder,
     isDark = true
 )
 

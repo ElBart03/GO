@@ -1,5 +1,17 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,8 +59,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -63,8 +81,11 @@ import com.example.data.model.SummaryItem
 import com.example.data.model.UserSettings
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.IosEase
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalGoColors
+import com.example.ui.theme.iosPressScale
+import com.example.ui.theme.iosTween
 import com.example.ui.viewmodel.SummaryCategory
 import java.util.Locale
 import kotlin.math.abs
@@ -108,6 +129,8 @@ fun WeeklySummaryDialog(
         SummaryCategory.SCAN_CASOS -> cScan
     }
     val totalMonto = summaryItems.sumOf { it.precio }
+    val enterAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enterAnim.animateTo(1f, animationSpec = tween(320, easing = IosEase)) }
 
     Dialog(
         onDismissRequest = onClose,
@@ -116,7 +139,11 @@ fun WeeklySummaryDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding(),
+                .safeDrawingPadding()
+                .graphicsLayer {
+                    alpha = enterAnim.value
+                    translationY = (1f - enterAnim.value) * 32.dp.toPx()
+                },
             color = goColors.surfaceSec
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -373,77 +400,97 @@ fun WeeklySummaryDialog(
                                 .fillMaxWidth()
                                 .border(1.dp, goColors.border, RoundedCornerShape(20.dp))
                         ) {
-                            Column {
-                                if (activeList.isEmpty()) {
-                                    Text(
-                                        text = "Ningún registro en esta categoría",
-                                        color = goColors.textSec,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(20.dp),
-                                        textAlign = TextAlign.Center
-                                    )
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { onCopyColumn(activeList) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp), tint = goColors.info)
-                                        Spacer(Modifier.width(8.dp))
+                            AnimatedContent(
+                                targetState = selectedCategory,
+                                transitionSpec = {
+                                    (slideInVertically(tween(340, easing = IosEase)) { -it / 5 } + fadeIn(iosTween(260)))
+                                        .togetherWith(fadeOut(iosTween(160)))
+                                },
+                                label = "summaryCategorySlide"
+                            ) { cat ->
+                                val listForCat = when (cat) {
+                                    SummaryCategory.MANUAL_PEDIDOS -> pMan
+                                    SummaryCategory.MANUAL_CASOS -> cMan
+                                    SummaryCategory.SCAN_PEDIDOS -> pScan
+                                    SummaryCategory.SCAN_CASOS -> cScan
+                                }
+                                Column {
+                                    if (listForCat.isEmpty()) {
                                         Text(
-                                            text = "COPIAR TODA LA COLUMNA (${activeList.size})",
-                                            fontWeight = FontWeight.Bold,
-                                            color = goColors.info
-                                        )
-                                    }
-                                    activeList.forEach { item ->
-                                        HorizontalDivider(color = goColors.border)
-                                        Row(
+                                            text = "Ningún registro en esta categoría",
+                                            color = goColors.textSec,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                                .padding(20.dp),
+                                            textAlign = TextAlign.Center
+                                        )
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { onCopyColumn(listForCat) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp)
+                                                .iosPressScale(0.97f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, goColors.border)
                                         ) {
-                                            Column {
-                                                Text(
-                                                    text = item.codigo,
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 16.sp
-                                                )
-                                                Text(
-                                                    text = item.fechaFormatted,
-                                                    fontSize = 11.sp,
-                                                    color = goColors.textSec
-                                                )
-                                            }
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp), tint = goColors.info)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = "COPIAR TODA LA COLUMNA (${listForCat.size})",
+                                                fontWeight = FontWeight.Bold,
+                                                color = goColors.info
+                                            )
+                                        }
+                                        listForCat.forEach { item ->
+                                            HorizontalDivider(color = goColors.border)
                                             Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                if (item.manual) Text("✏️", fontSize = 13.sp)
-                                                Text(
-                                                    text = "S/.${String.format(Locale.US, "%.2f", item.precio)}",
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = goColors.success,
-                                                    fontSize = 14.sp
-                                                )
-                                                Surface(
-                                                    color = MaterialTheme.colorScheme.background,
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    modifier = Modifier.clickable { onCopyItem(item) }
-                                                ) {
+                                                Column {
                                                     Text(
-                                                        text = "Copiar",
-                                                        color = goColors.info,
+                                                        text = item.codigo,
+                                                        fontFamily = JetBrainsMonoFontFamily,
                                                         fontWeight = FontWeight.Bold,
-                                                        fontSize = 12.sp,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                        fontSize = 16.sp
                                                     )
+                                                    Text(
+                                                        text = item.fechaFormatted,
+                                                        fontSize = 11.sp,
+                                                        color = goColors.textSec
+                                                    )
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    if (item.manual) Text("✏️", fontSize = 13.sp)
+                                                    Text(
+                                                        text = "S/.${String.format(Locale.US, "%.2f", item.precio)}",
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = goColors.success,
+                                                        fontSize = 14.sp
+                                                    )
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.background,
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        modifier = Modifier
+                                                            .iosPressScale(0.92f)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .clickable { onCopyItem(item) }
+                                                    ) {
+                                                        Text(
+                                                            text = "Copiar",
+                                                            color = goColors.info,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 12.sp,
+                                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -484,6 +531,7 @@ private fun SettingQuickCard(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
+                        .iosPressScale(0.92f)
                         .border(1.dp, goColors.border, RoundedCornerShape(8.dp))
                         .clickable(onClick = onEdit)
                 ) {
@@ -514,6 +562,7 @@ private fun QuickActionTile(
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
             .height(78.dp)
+            .iosPressScale(0.95f)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
     ) {
@@ -545,6 +594,7 @@ private fun CategorySummaryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .iosPressScale(0.98f)
             .background(if (selected) goColors.infoBg else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(16.dp),
@@ -552,14 +602,12 @@ private fun CategorySummaryRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .height(30.dp)
-                        .background(CyanAccent, RoundedCornerShape(2.dp))
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(30.dp)
+                    .background(if (selected) CyanAccent else Color.Transparent, RoundedCornerShape(2.dp))
+            )
             Text(emoji, fontSize = 20.sp)
             Column {
                 Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = titleColor)
@@ -603,6 +651,20 @@ fun AuditDashboardDialog(
     val diffBonos = audit.sumaBonosExcel - totalManualesApp
     val bonosCubiertos = diffBonos >= -1.0
 
+    val enterAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enterAnim.animateTo(1f, animationSpec = tween(320, easing = IosEase)) }
+
+    val pulseTransition = rememberInfiniteTransition(label = "closeWeekPulse")
+    val closeBtnScale by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.02f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000, easing = IosEase),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseBtn"
+    )
+
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -610,7 +672,11 @@ fun AuditDashboardDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding(),
+                .safeDrawingPadding()
+                .graphicsLayer {
+                    alpha = enterAnim.value
+                    translationY = (1f - enterAnim.value) * 32.dp.toPx()
+                },
             color = goColors.surfaceSec
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -644,6 +710,11 @@ fun AuditDashboardDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(54.dp)
+                                    .graphicsLayer {
+                                        scaleX = closeBtnScale
+                                        scaleY = closeBtnScale
+                                    }
+                                    .iosPressScale(0.95f)
                                     .testTag("close_week_button"),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(
@@ -651,19 +722,38 @@ fun AuditDashboardDialog(
                                 )
                             ) {
                                 Text(
-                                    text = if (esPerfecto) "✅ CUADRE PERFECTO: CERRAR SEMANA" else "⚠️ CERRAR SEMANA",
-                                    fontWeight = FontWeight.ExtraBold,
+                                    text = if (esPerfecto) "✅ CUADRE PERFECTO: CERRAR SEMANA" else "⚠️ CUADRE INEXACTO: CERRAR SEMANA",
+                                    fontWeight = FontWeight.Black,
                                     fontSize = 12.sp,
-                                    color = if (esPerfecto) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onError,
+                                    color = Color.White,
                                     textAlign = TextAlign.Center
                                 )
                             }
-                            OutlinedButton(
-                                onClick = onAddExcel,
-                                modifier = Modifier.height(54.dp),
-                                shape = RoundedCornerShape(16.dp)
+                            Surface(
+                                color = MaterialTheme.colorScheme.background,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .height(54.dp)
+                                    .iosPressScale(0.94f)
+                                    .drawBehind {
+                                        drawRoundRect(
+                                            color = goColors.success,
+                                            style = Stroke(
+                                                width = 2.dp.toPx(),
+                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                            ),
+                                            cornerRadius = CornerRadius(16.dp.toPx())
+                                        )
+                                    }
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable(onClick = onAddExcel)
                             ) {
-                                Text("➕ Excel", fontWeight = FontWeight.Bold, color = goColors.success)
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("➕ Excel", fontWeight = FontWeight.ExtraBold, color = goColors.success, fontSize = 14.sp)
+                                }
                             }
                         }
                     }
@@ -849,12 +939,27 @@ fun AuditDashboardDialog(
                                                     shape = RoundedCornerShape(10.dp),
                                                     modifier = Modifier
                                                         .weight(1f)
+                                                        .iosPressScale(0.95f)
                                                         .border(1.dp, goColors.dangerBorder, RoundedCornerShape(10.dp))
                                                         .clickable { onCopyCode(missing.codigo, true) }
                                                 ) {
-                                                    Column(modifier = Modifier.padding(10.dp)) {
-                                                        Text(missing.fechaFormatted, fontSize = 10.sp, color = goColors.textSec)
-                                                        Text(missing.codigo, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, color = goColors.danger)
+                                                    Box(modifier = Modifier.padding(10.dp)) {
+                                                        Column(modifier = Modifier.padding(end = 26.dp)) {
+                                                            Text(missing.fechaFormatted.ifBlank { "S/F" }, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = goColors.textSec)
+                                                            Text(missing.codigo, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = goColors.danger)
+                                                        }
+                                                        Surface(
+                                                            color = goColors.dangerBg,
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            modifier = Modifier.align(Alignment.BottomEnd)
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Rounded.ContentCopy,
+                                                                contentDescription = "Copiar código",
+                                                                tint = goColors.danger,
+                                                                modifier = Modifier.padding(4.dp).size(13.dp)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -888,6 +993,13 @@ fun AuditDashboardDialog(
                                             .background(goColors.infoBg)
                                             .padding(horizontal = 14.dp, vertical = 10.dp)
                                     )
+                                    Text(
+                                        text = "Aparecen en la planilla pero no los escaneaste:",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = goColors.info,
+                                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)
+                                    )
                                     audit.sobrantes.chunked(2).forEach { pair ->
                                         Row(
                                             modifier = Modifier
@@ -901,12 +1013,27 @@ fun AuditDashboardDialog(
                                                     shape = RoundedCornerShape(10.dp),
                                                     modifier = Modifier
                                                         .weight(1f)
+                                                        .iosPressScale(0.95f)
                                                         .border(1.dp, goColors.infoBorder, RoundedCornerShape(10.dp))
                                                         .clickable { onCopyCode(code, false) }
                                                 ) {
-                                                    Column(modifier = Modifier.padding(10.dp)) {
-                                                        Text("Extra", fontSize = 10.sp, color = goColors.textSec)
-                                                        Text(code, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, color = goColors.info)
+                                                    Box(modifier = Modifier.padding(10.dp)) {
+                                                        Column(modifier = Modifier.padding(end = 26.dp)) {
+                                                            Text("Extra", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = goColors.textSec)
+                                                            Text(code, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = goColors.info)
+                                                        }
+                                                        Surface(
+                                                            color = goColors.infoBg,
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            modifier = Modifier.align(Alignment.BottomEnd)
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Rounded.ContentCopy,
+                                                                contentDescription = "Copiar código",
+                                                                tint = goColors.info,
+                                                                modifier = Modifier.padding(4.dp).size(13.dp)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -925,7 +1052,7 @@ fun AuditDashboardDialog(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            placeholder = { Text("Buscar registros en planilla...") },
+                            placeholder = { Text("Buscar registros...") },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()

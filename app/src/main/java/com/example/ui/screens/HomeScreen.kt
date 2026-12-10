@@ -6,28 +6,43 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,8 +57,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
@@ -67,6 +84,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,16 +99,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,9 +129,14 @@ import com.example.ui.components.WeeklyLineChart
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.IosEase
+import com.example.ui.theme.IosSpringEase
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalGoColors
 import com.example.ui.theme.SlatePrimary
+import com.example.ui.theme.iosPressScale
+import com.example.ui.theme.iosSpring
+import com.example.ui.theme.iosTween
 import com.example.ui.viewmodel.GoScannerViewModel
 import com.example.ui.viewmodel.MainDashboardState
 import com.example.util.FeedbackSound
@@ -433,17 +461,19 @@ fun MainScannerScreen(
                 )
             }
 
-            // Search Overlay
-            if (showSearchOverlay) {
-                GlobalSearchDialog(
-                    groupedRoutes = data.groupedRoutes,
-                    onDismiss = { showSearchOverlay = false },
-                    onSelectResult = { fecha, routeId ->
-                        showSearchOverlay = false
-                        viewModel.jumpToRoute(fecha, routeId)
-                    }
-                )
+            // Floating Top Search Bar (HTML .floating-search-bar parity)
+            BackHandler(enabled = showSearchOverlay) {
+                showSearchOverlay = false
             }
+            FloatingSearchOverlay(
+                visible = showSearchOverlay,
+                groupedRoutes = data.groupedRoutes,
+                onDismiss = { showSearchOverlay = false },
+                onSelectResult = { fecha, routeId ->
+                    showSearchOverlay = false
+                    viewModel.jumpToRoute(fecha, routeId)
+                }
+            )
 
             // Scan source chooser
             if (showScanSourceChooser) {
@@ -806,7 +836,35 @@ private fun HomeDashboardScaffold(
     val goColors = LocalGoColors.current
     var avgExpanded by remember { mutableStateOf(false) }
     var dragAccumulated by remember { mutableFloatStateOf(0f) }
+    var verticalAvgDrag by remember { mutableFloatStateOf(0f) }
+    var lastSwipeForward by remember { mutableStateOf(true) }
     val listState = rememberLazyListState()
+
+    val animatedOcrProgress by animateFloatAsState(
+        targetValue = ocrProgress ?: 0f,
+        animationSpec = iosTween(260),
+        label = "topProgressLine"
+    )
+
+    val infiniteTransition = rememberInfiniteTransition(label = "pulseAnimations")
+    val fabPulseScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(750, easing = IosEase),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "fabPulse"
+    )
+    val notaMasivaBlinkColor by infiniteTransition.animateColor(
+        initialValue = if (goColors.isDark) Color(0xFFFDE68A) else Color(0xFFEA580C),
+        targetValue = if (goColors.isDark) Color(0xFFFCA5A5) else Color(0xFFDC2626),
+        animationSpec = infiniteRepeatable(
+            animation = tween(750, easing = IosEase),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "notaMasivaBlink"
+    )
 
     LaunchedEffect(highlightedId, data.currentDayRoutes) {
         if (highlightedId != null) {
@@ -823,67 +881,74 @@ private fun HomeDashboardScaffold(
             .background(MaterialTheme.colorScheme.background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar
+            // Top Bar (.top-bar)
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                shadowElevation = 2.dp
+                color = goColors.topBarBg,
+                shadowElevation = 1.dp
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Go!",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text("📱", fontSize = 18.sp)
-                        Text(
-                            text = "v8.3 Plus",
-                            fontSize = 12.sp,
-                            color = goColors.textSec,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(
-                            onClick = onOpenSearch,
-                            modifier = Modifier.testTag("search_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Buscar código",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Surface(
-                            color = goColors.border,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
-                                text = SoundAndBackupHelper.formatFechaShort(data.selectedDate).ifBlank { "HOY" },
-                                fontSize = 11.sp,
+                                text = "Go!",
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text("📱", fontSize = 18.sp)
+                            Text(
+                                text = "v8.3 Plus",
+                                fontSize = 12.sp,
+                                color = goColors.textSec,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(start = 3.dp)
                             )
                         }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            IconButton(
+                                onClick = onOpenSearch,
+                                modifier = Modifier
+                                    .iosPressScale(0.88f)
+                                    .testTag("search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Buscar código",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Surface(
+                                color = goColors.border,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = SoundAndBackupHelper.formatFechaShort(data.selectedDate).ifBlank { "HOY" },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
                     }
+                    HorizontalDivider(color = goColors.border)
                 }
             }
 
-            // 3-Column KPI Dashboard
+            // 3-Column KPI Dashboard (.dashboard)
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 20.dp, vertical = 15.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(
@@ -893,8 +958,7 @@ private fun HomeDashboardScaffold(
                         Text(
                             text = data.pedidosCount.toString(),
                             style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text("PEDIDOS", style = MaterialTheme.typography.labelSmall, color = goColors.textSec)
                     }
@@ -906,8 +970,7 @@ private fun HomeDashboardScaffold(
                         Text(
                             text = data.casosCount.toString(),
                             style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = CyanAccent
+                            color = MaterialTheme.colorScheme.secondary
                         )
                         Text("CASOS", style = MaterialTheme.typography.labelSmall, color = goColors.textSec)
                     }
@@ -915,6 +978,7 @@ private fun HomeDashboardScaffold(
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .iosPressScale(0.94f)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onOpenSummary)
                             .padding(vertical = 4.dp)
@@ -925,18 +989,17 @@ private fun HomeDashboardScaffold(
                             text = "S/.${kotlin.math.round(data.totalMontoDay).toInt()}",
                             style = MaterialTheme.typography.headlineMedium.merge(
                                 TextStyle(
-                                    brush = Brush.linearGradient(listOf(CyanAccent, EmeraldSuccess)),
-                                    fontWeight = FontWeight.ExtraBold
+                                    brush = Brush.linearGradient(listOf(MaterialTheme.colorScheme.secondary, goColors.success))
                                 )
                             )
                         )
-                        Text("TOTAL EST. ↗", style = MaterialTheme.typography.labelSmall, color = goColors.textSec)
+                        Text("TOTAL EST.", style = MaterialTheme.typography.labelSmall, color = goColors.textSec)
                     }
                 }
             }
             HorizontalDivider(color = goColors.border)
 
-            // Expandable Average Daily Banner
+            // Expandable Average Daily Banner (.average-container)
             val avgGood = data.promedioDiario >= data.targetPromedioDiario && data.promedioDiario > 0.0
             val avgBad = data.promedioDiario > 0.0 && data.promedioDiario < data.targetPromedioDiario
             val bannerBrush = when {
@@ -960,19 +1023,20 @@ private fun HomeDashboardScaffold(
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 4.dp,
+                shadowElevation = if (goColors.isDark) 6.dp else 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
                     .border(1.dp, goColors.border, RoundedCornerShape(20.dp))
             ) {
                 Column {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .iosPressScale(0.98f)
                             .background(bannerBrush)
                             .clickable { avgExpanded = !avgExpanded }
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
                             .testTag("average_banner"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -987,10 +1051,16 @@ private fun HomeDashboardScaffold(
                                 Icon(Icons.AutoMirrored.Rounded.TrendingUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                             Column {
-                                Text("Promedio Diario", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                                Text(
+                                    text = "Promedio Diario",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    letterSpacing = 0.5.sp,
+                                    color = Color.White
+                                )
                                 Text(
                                     text = "Meta: S/. ${String.format(Locale.US, "%.2f", data.targetPromedioDiario)}/día",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     color = Color.White.copy(alpha = 0.85f)
                                 )
                             }
@@ -998,70 +1068,133 @@ private fun HomeDashboardScaffold(
                         Text(
                             text = "S/. ${String.format(Locale.US, "%.2f", data.promedioDiario)}",
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-0.5).sp,
                             color = Color.White
                         )
                     }
 
                     AnimatedVisibility(
                         visible = avgExpanded,
-                        enter = expandVertically(spring(stiffness = Spring.StiffnessLow)) + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
+                        enter = expandVertically(tween(420, easing = IosEase)) + fadeIn(iosTween(300)),
+                        exit = shrinkVertically(tween(340, easing = IosEase)) + fadeOut(iosTween(220))
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp)
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = { verticalAvgDrag = 0f },
+                                        onVerticalDrag = { _, dragAmount -> verticalAvgDrag += dragAmount },
+                                        onDragEnd = {
+                                            if (verticalAvgDrag < -75f) avgExpanded = false
+                                            verticalAvgDrag = 0f
+                                        }
+                                    )
+                                }
+                                .padding(15.dp)
                         ) {
+                            // Drag pill handle matching HTML
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(bottom = 12.dp)
+                                    .width(40.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(goColors.border)
+                            )
                             Text("Rendimiento Semanal", style = MaterialTheme.typography.titleMedium, fontSize = 14.sp)
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
                             WeeklyLineChart(points = data.chartDays)
                             Spacer(Modifier.height(12.dp))
                             Text("Distribución por Día", style = MaterialTheme.typography.titleMedium, fontSize = 14.sp)
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
                             EarningsDonutChart(points = data.chartDays)
 
                             if (data.urgentNotes.isNotEmpty()) {
-                                Spacer(Modifier.height(12.dp))
+                                Spacer(Modifier.height(14.dp))
                                 Text("⚠️ Notas Urgentes", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = goColors.danger)
-                                Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(8.dp))
                                 Column(
-                                    modifier = Modifier.heightIn(max = 180.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier
+                                        .heightIn(max = 260.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    data.urgentNotes.take(6).forEach { noteItem ->
+                                    data.urgentNotes.forEach { noteItem ->
                                         Surface(
                                             color = goColors.warnBg,
                                             shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .border(1.dp, goColors.warnBorder, RoundedCornerShape(12.dp))
+                                                .iosPressScale(0.98f)
                                                 .clickable {
                                                     avgExpanded = false
                                                     onJumpToRoute(noteItem.fecha, noteItem.routeId)
                                                 }
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(10.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(IntrinsicSize.Min),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = "${noteItem.numero} (${noteItem.fechaFormatted})",
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 12.sp
-                                                    )
-                                                    Text(
-                                                        text = noteItem.nota,
-                                                        fontSize = 12.sp,
-                                                        color = goColors.textSec,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                IconButton(onClick = { onCopyCode(noteItem.numero) }) {
-                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copiar código", modifier = Modifier.size(16.dp))
+                                                // 4dp Amber left accent border (.note-urgent-item)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(4.dp)
+                                                        .fillMaxHeight()
+                                                        .background(Color(0xFFF59E0B))
+                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            Text(
+                                                                text = noteItem.numero,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 12.sp,
+                                                                color = MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                            Text(
+                                                                text = "(${noteItem.fechaFormatted})",
+                                                                fontSize = 10.sp,
+                                                                color = goColors.textSec
+                                                            )
+                                                        }
+                                                        Spacer(Modifier.height(3.dp))
+                                                        Text(
+                                                            text = noteItem.nota,
+                                                            fontSize = 13.sp,
+                                                            lineHeight = 18.sp,
+                                                            color = goColors.textSec
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.surface,
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .border(1.dp, goColors.border, RoundedCornerShape(8.dp))
+                                                            .iosPressScale(0.90f)
+                                                            .clickable { onCopyCode(noteItem.numero) }
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(
+                                                                Icons.Rounded.ContentCopy,
+                                                                contentDescription = "Copiar código",
+                                                                tint = MaterialTheme.colorScheme.onSurface,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1073,7 +1206,7 @@ private fun HomeDashboardScaffold(
                 }
             }
 
-            // Main Route List Area (with horizontal swipe between days)
+            // Main Route List Area (iPhone carousel horizontal swipe + AnimatedContent)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1083,191 +1216,254 @@ private fun HomeDashboardScaffold(
                             onDragStart = { dragAccumulated = 0f },
                             onHorizontalDrag = { _, dragAmount -> dragAccumulated += dragAmount },
                             onDragEnd = {
-                                if (dragAccumulated > 140f) onSwipeDate(false)
-                                else if (dragAccumulated < -140f) onSwipeDate(true)
+                                if (dragAccumulated > 140f) {
+                                    lastSwipeForward = false
+                                    onSwipeDate(false)
+                                } else if (dragAccumulated < -140f) {
+                                    lastSwipeForward = true
+                                    onSwipeDate(true)
+                                }
                                 dragAccumulated = 0f
                             }
                         )
                     }
             ) {
-                if (data.currentDayRoutes.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = 110.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text("📷", fontSize = 44.sp)
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "Sin registros para este día\nToca el botón central para escanear guías",
-                            color = goColors.textSec,
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (data.hasDuplicatesDay) {
-                            item {
-                                Surface(
-                                    color = goColors.dangerBg,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(1.dp, goColors.dangerBorder, RoundedCornerShape(16.dp))
-                                        .clickable(onClick = onDeleteDuplicates)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                AnimatedContent(
+                    targetState = data.selectedDate,
+                    transitionSpec = {
+                        val direction = if (lastSwipeForward) 1 else -1
+                        (slideInHorizontally(tween(300, easing = IosEase)) { fullWidth -> direction * fullWidth / 2 } + fadeIn(iosTween(240)))
+                            .togetherWith(slideOutHorizontally(tween(260, easing = IosEase)) { fullWidth -> -direction * fullWidth / 2 } + fadeOut(iosTween(200)))
+                    },
+                    label = "dayCarousel"
+                ) { _ ->
+                    if (data.currentDayRoutes.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = 120.dp)
+                                .alpha(0.7f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text("📷", fontSize = 42.sp)
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "Sin registros para hoy",
+                                color = goColors.textSec,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = "Toca el botón central para escanear guías",
+                                color = goColors.textSec,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 140.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (data.hasDuplicatesDay) {
+                                item(key = "duplicate_banner") {
+                                    Surface(
+                                        color = goColors.dangerBg,
+                                        shape = RoundedCornerShape(20.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .animateItem(fadeInSpec = iosTween(260), placementSpec = iosSpring())
+                                            .iosPressScale(0.97f)
+                                            .border(1.dp, goColors.dangerBorder, RoundedCornerShape(20.dp))
+                                            .clickable(onClick = onDeleteDuplicates)
                                     ) {
-                                        Text("⚠️ Se encontraron duplicados", color = goColors.danger, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        Text("LIMPIAR", color = goColors.danger, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("⚠️ Se encontraron duplicados", color = goColors.danger, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text(
+                                                text = "LIMPIAR",
+                                                color = goColors.danger,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 12.sp,
+                                                textDecoration = TextDecoration.Underline
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        itemsIndexed(data.currentDayRoutes, key = { _, item -> item.id }) { idx, route ->
-                            val isHighlighted = highlightedId == route.id
-                            val bgColor by animateColorAsState(
-                                targetValue = when {
-                                    isHighlighted -> goColors.infoBg
-                                    route.repetido -> goColors.dangerBg
-                                    else -> MaterialTheme.colorScheme.surface
-                                },
-                                label = "cardBg"
-                            )
-                            val borderColor = when {
-                                isHighlighted -> CyanAccent
-                                route.repetido -> goColors.danger
-                                else -> goColors.border
-                            }
+                            itemsIndexed(data.currentDayRoutes, key = { _, item -> item.id }) { idx, route ->
+                                val isHighlighted = highlightedId == route.id
+                                val cardShape = RoundedCornerShape(20.dp)
+                                val bgColor by animateColorAsState(
+                                    targetValue = when {
+                                        isHighlighted -> goColors.infoBg
+                                        route.repetido -> goColors.dangerBg
+                                        else -> MaterialTheme.colorScheme.surface
+                                    },
+                                    animationSpec = iosTween(260),
+                                    label = "cardBg"
+                                )
+                                val cardScale by animateFloatAsState(
+                                    targetValue = if (isHighlighted) 1.02f else 1f,
+                                    animationSpec = iosSpring(),
+                                    label = "highlightScale"
+                                )
+                                val borderColor = when {
+                                    isHighlighted -> CyanAccent
+                                    route.repetido -> goColors.danger
+                                    else -> goColors.cardSubtleBorder
+                                }
 
-                            val isCaso = EntryType.fromRaw(route.tipo) == EntryType.CASO
-                            val price = route.precioEspecial ?: data.settings.precioPorPedido
+                                val isCaso = EntryType.fromRaw(route.tipo) == EntryType.CASO
+                                val price = route.precioEspecial ?: data.settings.precioPorPedido
 
-                            Surface(
-                                color = bgColor,
-                                shape = RoundedCornerShape(20.dp),
-                                shadowElevation = 1.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, borderColor, RoundedCornerShape(20.dp))
-                                    .combinedClickable(
-                                        onClick = {},
-                                        onLongClick = { onLongPressRoute(route) }
-                                    )
-                            ) {
-                                Row(
+                                Surface(
+                                    color = Color.Transparent,
+                                    shape = cardShape,
+                                    shadowElevation = if (goColors.isDark) 0.dp else 1.5.dp,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text(
-                                                text = "#${idx + 1}",
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = goColors.textSec.copy(alpha = 0.6f)
-                                            )
-                                            Text(
-                                                text = route.numero,
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 17.sp,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
+                                        .animateItem(
+                                            fadeInSpec = iosTween(280),
+                                            placementSpec = iosSpring(),
+                                            fadeOutSpec = iosTween(200)
+                                        )
+                                        .graphicsLayer {
+                                            scaleX = cardScale
+                                            scaleY = cardScale
                                         }
-                                        Spacer(Modifier.height(4.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.padding(start = 24.dp)
-                                        ) {
-                                            Surface(
-                                                color = if (isCaso) goColors.infoBg else MaterialTheme.colorScheme.background,
-                                                shape = RoundedCornerShape(6.dp),
-                                                modifier = Modifier.border(
-                                                    1.dp,
-                                                    if (isCaso) goColors.infoBorder else goColors.border,
-                                                    RoundedCornerShape(6.dp)
+                                        .iosPressScale(0.96f)
+                                        .clip(cardShape)
+                                        .background(
+                                            brush = if (!route.repetido && !isHighlighted) {
+                                                Brush.linearGradient(
+                                                    listOf(MaterialTheme.colorScheme.surface, goColors.cardGradientEnd)
                                                 )
-                                            ) {
+                                            } else {
+                                                Brush.linearGradient(listOf(bgColor, bgColor))
+                                            }
+                                        )
+                                        .border(1.dp, borderColor, cardShape)
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = { onLongPressRoute(route) }
+                                        )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Text(
-                                                    text = route.tipo,
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = if (isCaso) goColors.info else MaterialTheme.colorScheme.onSurface,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                                    text = "#${idx + 1}",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = goColors.textSec.copy(alpha = 0.5f)
+                                                )
+                                                Text(
+                                                    text = route.numero,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 17.sp,
+                                                    letterSpacing = 0.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface
                                                 )
                                             }
-                                            if (route.manual) {
-                                                Text("✏️", fontSize = 12.sp)
-                                            }
-                                            if (!route.notaMasiva.isNullOrBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.padding(start = 26.dp)
+                                            ) {
                                                 Surface(
-                                                    color = goColors.warnBg,
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    modifier = Modifier.border(1.dp, goColors.warnBorder, RoundedCornerShape(4.dp))
+                                                    color = if (isCaso) goColors.infoBg else MaterialTheme.colorScheme.background,
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    modifier = Modifier.border(
+                                                        1.dp,
+                                                        if (isCaso) goColors.infoBorder else goColors.border,
+                                                        RoundedCornerShape(6.dp)
+                                                    )
                                                 ) {
                                                     Text(
-                                                        text = route.notaMasiva,
+                                                        text = route.tipo,
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.ExtraBold,
-                                                        color = goColors.warnText,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        letterSpacing = 0.5.sp,
+                                                        color = if (isCaso) goColors.info else MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                                     )
                                                 }
+                                                if (route.manual) {
+                                                    Text("✏️", fontSize = 12.sp)
+                                                }
+                                                if (!route.notaMasiva.isNullOrBlank()) {
+                                                    Surface(
+                                                        color = goColors.warnBg,
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        modifier = Modifier.border(1.dp, goColors.warnBorder, RoundedCornerShape(4.dp))
+                                                    ) {
+                                                        Text(
+                                                            text = route.notaMasiva,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            color = notaMasivaBlinkColor,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (!route.nota.isNullOrBlank()) {
+                                                Text(
+                                                    text = "📝 ${route.nota}",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = goColors.textSec.copy(alpha = 0.7f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(start = 26.dp, top = 4.dp)
+                                                )
                                             }
                                         }
-                                        if (!route.nota.isNullOrBlank()) {
-                                            Text(
-                                                text = "📝 ${route.nota}",
-                                                fontSize = 11.sp,
-                                                color = goColors.textSec,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(start = 24.dp, top = 4.dp)
-                                            )
-                                        }
-                                    }
 
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(
-                                            text = "S/.${String.format(Locale.US, "%.2f", price)}",
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 14.sp,
-                                            color = goColors.success
-                                        )
-                                        Surface(
-                                            color = goColors.dangerBg,
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clickable { onDeleteRoute(route) }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = "Eliminar registro",
-                                                    tint = goColors.danger,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
+                                            Text(
+                                                text = "S/.${String.format(Locale.US, "%.2f", price)}",
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 14.sp,
+                                                color = goColors.success
+                                            )
+                                            Surface(
+                                                color = goColors.dangerBg,
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .iosPressScale(0.90f)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { onDeleteRoute(route) }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = "Eliminar registro",
+                                                        tint = goColors.danger,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1279,11 +1475,32 @@ private fun HomeDashboardScaffold(
             }
         }
 
+        // Top Progress Line (#progress-line in HTML)
+        AnimatedVisibility(
+            visible = ocrProgress != null,
+            enter = fadeIn(iosTween(150)),
+            exit = fadeOut(iosTween(300)),
+            modifier = Modifier.align(Alignment.TopStart)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(animatedOcrProgress.coerceIn(0.03f, 1f))
+                        .background(MaterialTheme.colorScheme.secondary)
+                )
+            }
+        }
+
         // Dynamic Notch (48h previous week total)
         AnimatedVisibility(
             visible = data.showLastWeekNotch,
-            enter = slideInVertically { -it } + fadeIn(),
-            exit = slideOutVertically { -it } + fadeOut(),
+            enter = slideInVertically(tween(420, easing = IosSpringEase)) { -it } + fadeIn(iosTween(250)),
+            exit = slideOutVertically(iosTween(260)) { -it } + fadeOut(iosTween(200)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
@@ -1294,6 +1511,7 @@ private fun HomeDashboardScaffold(
                 shape = RoundedCornerShape(20.dp),
                 shadowElevation = 6.dp,
                 modifier = Modifier
+                    .iosPressScale(0.95f)
                     .border(1.dp, Color(0xFF333333), RoundedCornerShape(20.dp))
                     .clickable(onClick = onDismissNotch)
             ) {
@@ -1313,11 +1531,11 @@ private fun HomeDashboardScaffold(
             }
         }
 
-        // Autosave / Feedback Toast Pill
+        // Autosave / Feedback Toast Pill (#autosave-pill)
         AnimatedVisibility(
             visible = toastMessage != null,
-            enter = slideInVertically { -it } + fadeIn(),
-            exit = slideOutVertically { -it } + fadeOut(),
+            enter = slideInVertically(tween(380, easing = IosSpringEase)) { -it } + fadeIn(iosTween(200)),
+            exit = slideOutVertically(iosTween(240)) { -it } + fadeOut(iosTween(180)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
@@ -1330,29 +1548,29 @@ private fun HomeDashboardScaffold(
             ) {
                 Text(
                     text = "✅ ${toastMessage.orEmpty()}",
-                    color = MaterialTheme.colorScheme.onTertiary,
-                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
                 )
             }
         }
 
-        // Floating Bottom Dock with Navigation Bar Safe Insets
+        // Floating Bottom Dock (.bottom-dock) with Navigation Bar Safe Insets
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                shape = RoundedCornerShape(26.dp),
-                shadowElevation = 10.dp,
+                color = goColors.dockBg,
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 12.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 400.dp)
-                    .border(1.dp, goColors.border, RoundedCornerShape(26.dp))
+                    .border(1.dp, goColors.dockBorder, RoundedCornerShape(24.dp))
             ) {
                 Row(
                     modifier = Modifier
@@ -1364,6 +1582,7 @@ private fun HomeDashboardScaffold(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
+                            .iosPressScale(0.90f)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onOpenDrawer)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1372,10 +1591,10 @@ private fun HomeDashboardScaffold(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
                             contentDescription = "Abrir historial",
-                            tint = goColors.textSec,
+                            tint = Color(0xFF8E8E93),
                             modifier = Modifier.size(24.dp)
                         )
-                        Text("Historial", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = goColors.textSec)
+                        Text("Historial", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF8E8E93))
                     }
 
                     Spacer(modifier = Modifier.width(64.dp))
@@ -1383,6 +1602,7 @@ private fun HomeDashboardScaffold(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
+                            .iosPressScale(0.90f)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onClickManual)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1391,23 +1611,29 @@ private fun HomeDashboardScaffold(
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = "Ingreso manual",
-                            tint = goColors.textSec,
+                            tint = Color(0xFF8E8E93),
                             modifier = Modifier.size(24.dp)
                         )
-                        Text("Manual", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = goColors.textSec)
+                        Text("Manual", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF8E8E93))
                     }
                 }
             }
 
-            // Raised Center Scan FAB
+            // Raised Center Scan FAB (.scan-fab)
             Surface(
                 color = if (goColors.isDark) Color(0xFF1E293B) else SlatePrimary,
                 shape = CircleShape,
                 shadowElevation = 10.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = (-22).dp)
-                    .size(64.dp)
+                    .offset(y = (-24).dp)
+                    .size(62.dp)
+                    .graphicsLayer {
+                        val s = if (ocrProgress != null) fabPulseScale else 1f
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .iosPressScale(0.90f, enabled = ocrProgress == null)
                     .shadow(8.dp, CircleShape)
                     .clip(CircleShape)
                     .clickable(enabled = ocrProgress == null, onClick = onClickScan)
@@ -1416,16 +1642,16 @@ private fun HomeDashboardScaffold(
                 Box(contentAlignment = Alignment.Center) {
                     if (ocrProgress != null) {
                         CircularProgressIndicator(
-                            progress = { ocrProgress },
+                            progress = { animatedOcrProgress },
                             color = EmeraldBright,
-                            modifier = Modifier.size(56.dp),
+                            modifier = Modifier.size(54.dp),
                             strokeWidth = 3.dp
                         )
                         Text(
-                            text = "${(ocrProgress * 100).toInt()}%",
+                            text = "${(animatedOcrProgress * 100).toInt()}%",
                             color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 14.sp
+                            fontWeight = FontWeight.Black,
+                            fontSize = 16.sp
                         )
                     } else {
                         Icon(
@@ -1442,13 +1668,25 @@ private fun HomeDashboardScaffold(
 }
 
 @Composable
-private fun GlobalSearchDialog(
+private fun FloatingSearchOverlay(
+    visible: Boolean,
     groupedRoutes: Map<String, List<RouteEntry>>,
     onDismiss: () -> Unit,
     onSelectResult: (String, String) -> Unit
 ) {
     val goColors = LocalGoColors.current
     var query by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    val backdropInteraction = remember { MutableInteractionSource() }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            focusRequester.requestFocus()
+        } else {
+            query = ""
+        }
+    }
+
     val matches = remember(query, groupedRoutes) {
         val term = query.trim().lowercase()
         if (term.length < 2) emptyList()
@@ -1459,64 +1697,117 @@ private fun GlobalSearchDialog(
         }
     }
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        TextButton(onClick = onDismiss) { Text("Cerrar") }
-                    },
-                    placeholder = { Text("Buscar código...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(iosTween(250)),
+        exit = fadeOut(iosTween(220))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.42f))
+                .clickable(
+                    interactionSource = backdropInteraction,
+                    indication = null,
+                    onClick = onDismiss
                 )
-                Spacer(Modifier.height(10.dp))
-                if (query.trim().length >= 2) {
-                    if (matches.isEmpty()) {
-                        Text(
-                            text = "No se encontraron resultados",
-                            color = goColors.textSec,
-                            fontSize = 13.sp,
+        )
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(tween(360, easing = IosEase)) { -it } + fadeIn(iosTween(250)),
+        exit = slideOutVertically(tween(260, easing = IosEase)) { -it } + fadeOut(iosTween(200))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 18.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .border(1.dp, goColors.border, RoundedCornerShape(20.dp))
+            ) {
+                Column(modifier = Modifier.padding(15.dp)) {
+                    Surface(
+                        color = goColors.surfaceSec,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, goColors.border, RoundedCornerShape(12.dp))
+                    ) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = goColors.textSec) },
+                            trailingIcon = {
+                                TextButton(onClick = onDismiss) {
+                                    Text("Cancelar", fontWeight = FontWeight.SemiBold, color = goColors.textSec)
+                                }
+                            },
+                            placeholder = { Text("Buscar código...") },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color.Transparent,
+                                unfocusedBorderColor = Color.Transparent,
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            textAlign = TextAlign.Center
+                                .focusRequester(focusRequester)
                         )
-                    } else {
-                        LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-                            itemsIndexed(matches) { _, (fecha, item) ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onSelectResult(fecha, item.id) }
-                                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = item.numero,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp
-                                        )
-                                        Text(
-                                            text = "${SoundAndBackupHelper.formatFechaShort(fecha)} - ${item.tipo}",
-                                            fontSize = 12.sp,
-                                            color = goColors.textSec
-                                        )
+                    }
+
+                    if (query.trim().length >= 2) {
+                        Spacer(Modifier.height(10.dp))
+                        if (matches.isEmpty()) {
+                            Text(
+                                text = "No se encontraron resultados",
+                                color = goColors.textSec,
+                                fontSize = 12.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        } else {
+                            LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                                itemsIndexed(matches) { _, (fecha, item) ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .iosPressScale(0.98f)
+                                            .clickable { onSelectResult(fecha, item.id) }
+                                            .padding(vertical = 10.dp, horizontal = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = item.numero,
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "${SoundAndBackupHelper.formatFechaShort(fecha)} - ${item.tipo}",
+                                                fontSize = 11.sp,
+                                                color = goColors.textSec
+                                            )
+                                        }
+                                        Text("↗", color = goColors.info, fontWeight = FontWeight.Bold)
                                     }
-                                    Text("↗", color = goColors.info, fontWeight = FontWeight.Bold)
+                                    HorizontalDivider(color = goColors.border)
                                 }
-                                HorizontalDivider(color = goColors.border)
                             }
                         }
                     }
